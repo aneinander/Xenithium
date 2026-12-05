@@ -130,6 +130,7 @@ ModelOptions model_options(const serve::Options &o, const model::ModelConfig &cf
   mo.kv_lend = o.kv_lend == "on", mo.kv_lend_keep = o.kv_lend_keep;
   mo.exchange = o.expert_exchange == "on";
   mo.gdn_w4 = o.gdn_w4 == "int4" ? 3 : o.gdn_w4 == "int4-qkvz" ? 1 : 0;
+  mo.gdn_pf_a8 = o.prefill_w4 == "a8";  // the int4 GDN's prompt reads (--prefill-w4 exact / dequant: W4A16)
   mo.threads = o.threads;
   mo.mtp_dir = mtp_dir_of(o);
   // --drafter-model DIR = the DFlash 2 block drafter instead of the MTP layer (with --drafter-defer / --drafter-cut);

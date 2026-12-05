@@ -231,7 +231,8 @@ constexpr Setting kEntries[] = {
     {.key = "XEN_PREFILL_W4", .flag = "--prefill-w4", .label = "Prefill int4 GEMMs", .group = Group::numerics, .kind = Kind::choice,
      .bounds = {.choices = kPrefillW4Choices}, .bind = bind<&serve::Options::prefill_w4>(), .value_hint = "exact|dequant|a8",
      .needs = {Capability::int4_prefill_numerics}, .output = Output::numerics, .moves_memory = true,
-     .brief = "qwen35 / flint: numerics of the int4 matrices while reading the prompt.\n"
+     .brief = "qwen35 / flint / qwen38: numerics of the int4 matrices while reading the prompt (qwen38: the int4 GDN projections of "
+         "`--gdn-w4`).\n"
          "\n"
          "`a8`  int8 activations: the fastest\n"
          "`dequant`  bf16 activations, a little faster than exact\n"
@@ -240,7 +241,8 @@ constexpr Setting kEntries[] = {
          "Gives (a8): + prompt reading speed (the largest single gain for prompts).\n"
          "Takes (a8): - exactness: a small numerics change. - KV pool on the 27B: 0.18 GiB of VRAM per card for its buffers, which `exact` leaves "
          "to the auto KV pool.\n"
-         "Note: flint takes exact or dequant; a8 runs as dequant there."},
+         "Note: flint takes exact or dequant; a8 runs as dequant there. qwen38: exact and dequant both keep W4A16.\n"
+         "Gives (a8, qwen38 on one Arc Pro B65): Qwen4-35B-A3B prompt reading +8 %."},
     {.key = "XEN_ATTN_TAIL", .flag = "--attn-tail", .label = "Prefill attention: context splits", .group = Group::numerics, .kind = Kind::choice,
      .bounds = {.choices = kAttnTailChoices}, .bind = bind<&serve::Options::attn_tail>(), .value_hint = "0|1|2", .needs = {Capability::gqa_prefill},
      .hidden = true,

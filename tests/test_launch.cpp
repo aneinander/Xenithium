@@ -452,8 +452,8 @@ void test_catalog(const std::string &root) {
          "prefill attention numerics: a qwen35 choice (auto / exact / fast / int8 / int8-fast / onednn, rounds 34 / 36 / 41), default auto, flag from the docs");
   const Spec *pw4 = cat.find("XEN_PREFILL_W4");
   expect(pw4 && pw4->def == "a8" && pw4->flag == "--prefill-w4" && pw4->choices.size() == 3 && unused_reason(*pw4, "qwen35", dv).empty() &&
-             !unused_reason(*pw4, "qwen38", dv).empty(),
-         "prefill W4 numerics: a qwen35 choice (exact / dequant / a8), default a8 (qwen38-27b round 33), flag from the docs");
+             unused_reason(*pw4, "qwen38", dv).empty(),
+         "prefill W4 numerics: a qwen35 / qwen38 choice (exact / dequant / a8; qwen38: its int4 GDN), default a8 (qwen38-27b round 33), flag from the docs");
   const Spec *pfd = cat.find("XEN_PREFILL_DENSE");  // w8a8-row
   expect(pfd && pfd->def == "w8a8-row" && pfd->flag == "--prefill-dense" && pfd->choices.size() == 3 && pfd->choices[2] == "w8a8-row" &&
              unused_reason(*pfd, "qwen38", dv).empty() && !unused_reason(*pfd, "qwen35", dv).empty(),

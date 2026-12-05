@@ -31,6 +31,7 @@
 #include "model_internal.hpp"
 #include "xenithium/kernels/gemm/onednn_pf.hpp"
 #include "xenithium/kernels/gemm/pf_dense.hpp"
+#include "xenithium/kernels/gemm/w4a16_gemm.hpp"
 
 namespace xenithium::arch::qwen38 {
 
@@ -306,6 +307,15 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
   std::memset(seg_pin_, 0, sizeof(seg_words_));
   if (opt.prefill_chunk < 4 || opt.prefill_chunk % 4) throw std::invalid_argument("qwen38 model: prefill_chunk must be a positive multiple of 4");
   if (opt.prefill_dense_onednn >= 0) k::pf_dense_set_onednn(opt.prefill_dense_onednn);  // (process-wide)
+  // int4 GDN projections (--gdn-w4) in prompt reads: on int8 activations per (row, 128-k group), s8 x s4 DPAS (the
+  // W4A8 many-row GEMM, qwen35's served default) instead of W4A16; the int8 GDN's prefill also runs on int8
+  // activations. Process-wide (qwen38's only W4A16 many-row GEMMs are these). A numerics change of prompt reads.
+  if (opt.gdn_w4 & 3) {
+    k::w4a16_pf_set_a8(opt.gdn_pf_a8);
+    if (opt.gdn_pf_a8)
+      for (int c = 0; c < nc_; ++c)
+        k::w4a16_pf_a8_reserve(fab.compute(static_cast<size_t>(c)), opt.prefill_chunk, std::max(cfg_.hidden, cfg_.lin_v_heads * cfg_.lin_v_dim));
+  }
   pf_ple_ = static_cast<uint16_t *>(fab.alloc_host(static_cast<size_t>(opt.prefill_chunk + 4) * ps_.shape.emb * 2));
   std::memset(pf_ple_, 0, static_cast<size_t>(opt.prefill_chunk + 4) * ps_.shape.emb * 2);
 
