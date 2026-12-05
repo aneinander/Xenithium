@@ -30,7 +30,8 @@ class PleTable {
   // Derives the layout, compares it with the checkpoint's layer_multipliers /
   // ngram_heads_vocab_sizes / ngram_heads_offsets (throws on any difference: every row would be
   // wrong), checks the shard tensors cover exactly the padded rows, opens the reader.
-  PleTable(const model::Checkpoint &ck, const Config &cfg, int threads);
+  // ram: the whole table read into host memory at load (gathers are memory copies, no read-ahead; the files leave the page cache).
+  PleTable(const model::Checkpoint &ck, const Config &cfg, int threads, bool ram = false);
   ~PleTable();
   PleTable(const PleTable &) = delete;
   PleTable &operator=(const PleTable &) = delete;

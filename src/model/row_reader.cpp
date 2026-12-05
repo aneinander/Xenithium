@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cerrno>
@@ -128,8 +129,59 @@ bool RowReader::claim(uint64_t job, size_t n, size_t *row) {
   return false;
 }
 
+void RowReader::load_to_ram() {
+  if (!ram_.empty()) return;
+  ram_.resize(static_cast<size_t>(rows_) * row_bytes_);
+  // pieces of <= 64 MiB over every segment, read by a pool
+  struct Piece {
+    int fd;
+    uint64_t off;
+    size_t len;
+    uint8_t *dst;
+  };
+  std::vector<Piece> pieces;
+  constexpr size_t kPiece = size_t{64} << 20;
+  for (const auto &s : segs_) {
+    const size_t bytes = static_cast<size_t>(s.rows) * row_bytes_;
+    for (size_t at = 0; at < bytes; at += kPiece)
+      pieces.push_back({s.fd, s.offset + at, std::min(kPiece, bytes - at), ram_.data() + static_cast<size_t>(s.first) * row_bytes_ + at});
+  }
+  std::atomic<size_t> next{0};
+  std::atomic<bool> bad{false};
+  auto run = [&] {
+    for (size_t k; (k = next.fetch_add(1)) < pieces.size() && !bad;) {
+      const Piece &p = pieces[k];
+      size_t got = 0;
+      while (got < p.len) {
+        const ssize_t r = ::pread(p.fd, p.dst + got, p.len - got, static_cast<off_t>(p.off + got));
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) {
+          bad = true;
+          break;
+        }
+        got += static_cast<size_t>(r);
+      }
+    }
+  };
+  std::vector<std::thread> pool;
+  for (int t = 0; t < std::max(1, threads()); ++t) pool.emplace_back(run);
+  for (auto &t : pool) t.join();
+  if (bad) {
+    ram_.clear();
+    ram_.shrink_to_fit();
+    throw std::runtime_error("row reader: short read loading the table into RAM");
+  }
+}
+
 void RowReader::gather(const int64_t *ids, size_t n, uint8_t *out) {
   if (n == 0) return;
+  if (!ram_.empty()) {  // the table in RAM: copies on the caller, no pool wake-up
+    for (size_t i = 0; i < n; ++i) {
+      if (ids[i] < 0 || ids[i] >= rows_) throw std::runtime_error("row reader: id " + std::to_string(ids[i]) + " out of range");
+      std::memcpy(out + i * row_bytes_, ram_.data() + static_cast<size_t>(ids[i]) * row_bytes_, row_bytes_);
+    }
+    return;
+  }
   const auto t0 = std::chrono::steady_clock::now();
   if (n > kRowMask) throw std::runtime_error("row reader: " + std::to_string(n) + " rows in one gather (at most 2^32 - 1)");
   uint64_t job = 0;

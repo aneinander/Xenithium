@@ -100,6 +100,7 @@ struct Options {
 
   // ---- drafters ----
   std::string mtp;  // qwen38: the MTP drafter checkpoint
+  int ple_ram = 0;  // qwen38: the PLE table read into host RAM at load
   std::string ple_dir;  // qwen38: the n-gram table's shard files from another directory (e.g. a copy on an SSD); empty = the model's
   int mtp_depth = 3;  // qwen38
   int drafter = 1;  // qwen35: the checkpoint's own MTP layer

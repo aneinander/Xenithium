@@ -45,6 +45,7 @@
 //   request and MTP-1 each for two, plain rows for three or four; --mtp-depth N [3] its depth for one sequence, 1..3
 // --ple-dir DIR [model dir] qwen38: read the PLE n-gram table from the safetensors files in DIR (a copy of the files
 //   holding it, e.g. on an SSD; read in place, never loaded)
+// --ple-ram 0|1 [0] qwen38: read the whole PLE table into host RAM at load (int8: ~20 GiB for Qwen4-35B-A3B; no read-ahead)
 // --prefill-stall-ms MS [100] while requests decode, size each prefill call to take about this long (0 = full
 //   --prefill-chunk calls) --sample-threads N [4]
 // --temperature X --top-p X --top-k N --min-p X --presence-penalty X --repetition-penalty X [the checkpoint's
@@ -331,6 +332,7 @@ std::vector<Flag> flags(serve::Options &o, std::string &kv_pool) {
       // drafters
       {"--mtp", "DIR", str(o.mtp)},
       {"--ple-dir", "DIR", str(o.ple_dir)},
+      {"--ple-ram", "0|1", i32(o.ple_ram)},
       {"--mtp-depth", "N", i32(o.mtp_depth)},
       {"--drafter", "0|1", i32(o.drafter)},
       {"--draft-vocab", "K", i32(o.draft_vocab)},

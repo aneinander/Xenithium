@@ -48,7 +48,7 @@ std::vector<int64_t> read_i64(const model::Checkpoint &ck, const std::string &na
 
 std::string ple_prefix(int layer) { return std::string(kPrefix) + "layers." + std::to_string(layer) + ".ple.ple_embedding."; }
 
-PleTable::PleTable(const model::Checkpoint &ck, const Config &cfg, int threads) {
+PleTable::PleTable(const model::Checkpoint &ck, const Config &cfg, int threads, bool ram) {
   if (cfg.ple_layer < 0) throw std::runtime_error("ple: the model has no PLE layer");
   if (cfg.eos.empty()) throw std::runtime_error("ple: config has no eos_token_id");
   const std::string P = ple_prefix(cfg.ple_layer);
@@ -98,6 +98,15 @@ PleTable::PleTable(const model::Checkpoint &ck, const Config &cfg, int threads) 
   const char *ah = std::getenv("XEN_PLE_AHEAD");
   ahead_on_ = !(ah && std::strcmp(ah, "0") == 0);
   reader_ = std::make_unique<model::RowReader>(std::move(segs), row_bytes_, threads);
+  if (ram) {
+    const auto t0r = std::chrono::steady_clock::now();
+    reader_->load_to_ram();
+    reader_->drop_cache();  // the copy in RAM is the table now: no second copy in the page cache
+    ahead_on_ = false;      // gathers are memory copies: nothing to read ahead
+    std::fprintf(stderr, "qwen38: PLE table (%.2f GiB) read into host RAM in %.1f s\n",
+                 static_cast<double>(rows) * static_cast<double>(row_bytes_) / (1ull << 30),
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - t0r).count());
+  }
   if (const char *rc = std::getenv("XEN_PLE_RECENT")) recent_max_ = static_cast<size_t>(std::strtoul(rc, nullptr, 10));
   if (const char *hp = std::getenv("XEN_PLE_HOT"); hp && *hp) {
     const char *hr = std::getenv("XEN_PLE_HOT_ROWS");

@@ -26,6 +26,9 @@ class RowReader {
     int64_t rows = 0;
   };
   RowReader(std::vector<Segment> segs, size_t row_bytes, int threads);
+  // Reads the whole table into host memory now (threads in parallel, large reads); every gather after is a memory copy.
+  void load_to_ram();
+  bool in_ram() const { return !ram_.empty(); }
   RowReader(const RowReader &) = delete;
   RowReader &operator=(const RowReader &) = delete;
   ~RowReader();
@@ -58,6 +61,7 @@ class RowReader {
   };
   std::vector<Seg> segs_;
   std::vector<std::string> paths_;
+  std::vector<uint8_t> ram_;  // load_to_ram: rows [0, rows_) back to back
   int64_t rows_ = 0;
   size_t row_bytes_ = 0;
 
