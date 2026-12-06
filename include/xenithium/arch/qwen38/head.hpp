@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "xenithium/arch/common/lm_mat.hpp"
 #include "xenithium/arch/qwen38/arch.hpp"
 #include "xenithium/kernels/residual/hc.hpp"
 #include "xenithium/kernels/head/head.hpp"
@@ -35,13 +36,20 @@ class Head {
     float *logits = nullptr; // [kRows][vocab / cards]
     int32_t *tokens = nullptr;
     void *scratch = nullptr;
+    void *sel_scratch = nullptr;  // the two-stage head (rescore > 0): head_select_tiles' scratch
+    int32_t *tiles = nullptr;     // [kRows][parts x T] selected tiles
     kernels::PickWire wire;
   };
   struct Events {  // the last launch of each stage, per card (profiling)
     sycl::event embed, norm, down, mix, lm, chunks, pick;  // mix = the mixer's last launch
   };
 
-  Head(Fabric &fab, const load::DenseStore &dense, const Config &cfg);
+  // rescore > 0: the two-stage lm_head of lm_pick(rows) (the decode steps): the int4 RTN copy (store key kHeadW4Key) scores
+  // the slice, head_select_tiles takes each row's top `rescore` 16-column tiles (per 8,192-tile part) and the int8 rows
+  // rescore them (dense_gemm_tiles: the int8 head's bits there), so the greedy pick equals the int8 head's whenever the
+  // int8 best token lies in a selected tile. Logits outside the tiles keep the int4 values.
+  static constexpr const char *kHeadW4Key = "lm_head.weight#w4";
+  Head(Fabric &fab, const load::DenseStore &dense, const Config &cfg, int rescore = 0);
   Head(const Head &) = delete;
   Head &operator=(const Head &) = delete;
   ~Head();
@@ -78,6 +86,8 @@ class Head {
   // The final mixer's and lm_head's weights on card c (the many-row head of prompt logprobs).
   const kernels::HcWeights &final_weights(int c) const { return mix_[static_cast<size_t>(c)]; }
   const kernels::DenseWeights &lm_weights(int c) const { return lm_[static_cast<size_t>(c)]; }
+  // rescore > 0: the int4 copy on card c (null otherwise)
+  const LmMat *lm4(int c) const { return lm4_.empty() ? nullptr : &lm4_[static_cast<size_t>(c)]; }
   const Events &events(int c) const { return ev_[static_cast<size_t>(c)]; }
   const kernels::HcShape &hc_shape() const { return hc_; }
   int vocab_per_card() const { return vpc_; }
@@ -99,6 +109,8 @@ class Head {
   std::vector<const bf16 *> embed_;
   std::vector<kernels::HcWeights> mix_;
   std::vector<kernels::DenseWeights> lm_;
+  std::vector<LmMat> lm4_;  // rescore > 0: the int4 copy
+  int rescore_ = 0;
 };
 
 }  // namespace xenithium::arch::qwen38

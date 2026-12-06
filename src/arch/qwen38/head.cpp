@@ -13,7 +13,8 @@ namespace {
 const std::string kP = "model.language_model.";
 }
 
-Head::Head(Fabric &fab, const load::DenseStore &dense, const Config &cfg) : fab_(fab) {
+Head::Head(Fabric &fab, const load::DenseStore &dense, const Config &cfg, int rescore) : fab_(fab), rescore_(rescore) {
+  if (rescore < 0 || rescore > kernels::kHeadTilesMax) throw std::invalid_argument("qwen38 head: rescore 0..32 tiles");
   hc_ = kernels::HcShape{cfg.hc, cfg.hidden, cfg.hc_lowrank, static_cast<float>(cfg.rms_eps)};
   const int C = static_cast<int>(fab.size());
   if (C != 1 && C != 2 && C != 4) throw std::runtime_error("qwen38 head: the pick wire runs on 1, 2 or 4 cards");  // 4 cards: two hops
@@ -34,6 +35,13 @@ Head::Head(Fabric &fab, const load::DenseStore &dense, const Config &cfg) : fab_
     mix_.push_back(m);
     lm_.push_back(get("lm_head.weight").dense());
     if (lm_.back().n != vpc_ || m.down.n != R || m.up.n != W) throw std::runtime_error("qwen38 head: unexpected weight shapes");
+    if (rescore_) {
+      lm4_.push_back(lm_mat(get(kHeadW4Key)));
+      if (!lm4_.back().is_w4() || lm4_.back().n != vpc_ || lm4_.back().k != H) throw std::runtime_error("qwen38 head: unexpected int4 lm_head copy");
+      if (lm_.back().kind != kernels::DenseKind::i8 || kernels::dense_auto_ksplit(vpc_, H) != 1)
+        throw std::runtime_error("qwen38 head: the rescore needs int8 rows in one k item");
+      if (16 * rescore_ > vpc_ / 16 / kernels::head_select_parts(vpc_)) throw std::runtime_error("qwen38 head: too many rescore tiles for the slice");
+    }
 
     Card &k = cards_[static_cast<size_t>(c)];
     auto dev = [&](size_t bytes) { return fab.alloc(static_cast<size_t>(c), std::max<size_t>(bytes, 4096)); };
@@ -48,6 +56,10 @@ Head::Head(Fabric &fab, const load::DenseStore &dense, const Config &cfg) : fab_
     k.logits = static_cast<float *>(dev(static_cast<size_t>(kRows) * vpc_ * 4));
     k.tokens = static_cast<int32_t *>(dev(kernels::kPickMaxRows * 4));
     k.scratch = dev(kernels::pick_scratch_bytes(vpc_));
+    if (rescore_) {
+      k.sel_scratch = dev(kernels::head_select_scratch_bytes(vpc_));
+      k.tiles = static_cast<int32_t *>(dev(static_cast<size_t>(kRows) * kernels::kHeadTilesMax * kernels::head_select_parts(vpc_) * 4));
+    }
     if (C > 1) {
       k.wire.inbox = static_cast<uint32_t *>(fab.alloc_mailbox(static_cast<size_t>(c), 4096));
       k.wire.step = static_cast<int32_t *>(dev(4));
@@ -85,7 +97,7 @@ Head::~Head() {
   for (size_t c = 0; c < cards_.size(); ++c) fab_.compute(c).wait();
   for (Card &k : cards_)
     for (void *p : {(void *)k.st.res[0], (void *)k.st.res[1], (void *)k.st.lora[0], (void *)k.st.lora[1], (void *)k.xn, (void *)k.s, (void *)k.gate, (void *)k.out, (void *)k.logits,
-                    (void *)k.tokens, k.scratch, (void *)k.wire.inbox, (void *)k.wire.step, (void *)k.wire.error})
+                    (void *)k.tokens, k.scratch, k.sel_scratch, (void *)k.tiles, (void *)k.wire.inbox, (void *)k.wire.step, (void *)k.wire.error})
       if (p) fab_.release(p);
   if (ids_host_) fab_.release(ids_host_);
 }
@@ -129,7 +141,17 @@ void Head::final_mix_own(int rows, const std::vector<bf16 *> &block) {
 
 void Head::lm_pick(int rows) {
   const size_t C = cards_.size();
-  for (size_t c = 0; c < C; ++c) ev_[c].lm = kernels::dense_gemm(fab_.compute(c), rows, cards_[c].out, lm_[c], cards_[c].logits);
+  for (size_t c = 0; c < C; ++c) {
+    auto &q = fab_.compute(c);
+    Card &k = cards_[c];
+    if (!rescore_) {
+      ev_[c].lm = kernels::dense_gemm(q, rows, k.out, lm_[c], k.logits);
+      continue;
+    }
+    lm_gemm(q, rows, k.out, lm4_[c], k.logits);
+    kernels::head_select_tiles(q, k.logits, vpc_, rows, vpc_, rescore_, k.sel_scratch, k.tiles);
+    ev_[c].lm = kernels::dense_gemm_tiles(q, rows, k.out, lm_[c], k.logits, k.tiles, rescore_ * kernels::head_select_parts(vpc_));
+  }
   for (size_t c = 0; c < C; ++c)
     ev_[c].pick = kernels::greedy_pick(fab_.compute(c), cards_[c].logits, vpc_, rows, vpc_, static_cast<int>(c) * vpc_, cards_[c].scratch,
                                        C > 1 ? &cards_[c].wire : nullptr, cards_[c].tokens, &ev_[c].chunks);

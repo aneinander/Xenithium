@@ -188,6 +188,19 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
           ++ls_.w4_overrides;
           break;
         }
+  if (opt.head_rescore > 0) {  // the int4 RTN copy of the lm_head beside the int8 rows (Head::kHeadW4Key)
+    std::vector<model::DenseSpec> extra;
+    for (const auto &sp : plan)
+      if (sp.name == "lm_head.weight" && sp.key.empty()) {
+        model::DenseSpec w = sp;
+        w.key = Head::kHeadW4Key;
+        w.store = model::DenseSpec::Store::w4r;
+        w.w4_mse = true;  // the MSE-clipped scales: a closer int4 ranking
+        extra.push_back(w);
+      }
+    if (extra.size() != 1) throw std::runtime_error("qwen38 model: head_rescore: no plain lm_head.weight in the plan");
+    plan.insert(plan.end(), extra.begin(), extra.end());
+  }
   // The routed experts' raw reads need no placement, so their reader starts now; its first read waits for the dense
   // reader's last (two readers at once slow the drive) and then runs while the dense weights pack and the expert
   // memory is allocated: up to kExpertReadAhead layers (~1.3 GB each), at most a quarter of the available host
@@ -208,7 +221,7 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
   }
   dense_->load(ck_, plan, opt.threads);
   ls_.dense_s = dense_->stats().total_s;
-  head_ = std::make_unique<Head>(fab, *dense_, cfg_);
+  head_ = std::make_unique<Head>(fab, *dense_, cfg_, opt.head_rescore);
   cands_ = std::make_unique<HeadCands>(fab, head_->vocab_per_card(), Head::kRows);  // before any VRAM fit
   hs_ = HcSet::from(*dense_, cfg_, nc_);
   ms_ = MoeSet::from(*dense_, cfg_, nc_, opt.moe_tp);

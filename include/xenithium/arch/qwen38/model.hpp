@@ -166,6 +166,9 @@ struct ModelOptions {
   int threads = 16;                   // load threads (dense + expert packing)
   int ple_threads = 64;               // PLE table row readers (and as many again for the read-ahead)
   bool ple_ram = false;               // PLE table read into host RAM at load
+  // head_rescore T > 0: the two-stage lm_head on decode steps (Head: an int4 RTN copy at load, +~0.27 GB per card, scores;
+  // each row's top T 16-column tiles rescored by the int8 rows). --lm-head int4-rescore [--lm-head-tiles T].
+  int head_rescore = 0;
   bool verify_experts = false;        // hash every expert blob at load and verify after
   std::vector<double> hot_rank;       // routing counts [layer][expert] for the hot placement; empty = even split
   // The hot-expert ranking recorded while serving (model/route_record.hpp). Read at load when it exists (the placement,

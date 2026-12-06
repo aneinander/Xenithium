@@ -103,6 +103,8 @@ ModelOptions model_options(const serve::Options &o, const model::ModelConfig &cf
   mo.prefill_fetch = o.prefill_fetch;
   mo.ple_dir = o.ple_dir;  // --ple-dir: the n-gram table from another folder (empty: the model's)
   mo.ple_ram = o.ple_ram != 0;  // --ple-ram 1: the n-gram table in host RAM
+  if (o.lm_head == "int4") throw std::invalid_argument("qwen38: --lm-head int4 alone is not served (use int4-rescore)");
+  mo.head_rescore = o.lm_head == "int4-rescore" ? o.lm_head_tiles : 0;  // auto / int8 = the int8 head
   // XEN_MOE_DEC_KS="gate_up,down": the decode MoE k splits (tuning; 0 = the kernel defaults 8 and 2)
   if (const char *e = std::getenv("XEN_MOE_DEC_KS"); e && *e) std::sscanf(e, "%d,%d", &mo.moe_gu_ksplit, &mo.moe_dn_ksplit);
   mo.kv_lend = o.kv_lend == "on", mo.kv_lend_keep = o.kv_lend_keep;
