@@ -232,7 +232,7 @@ inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob
   }
 }
 
-template <int RT, int NCT, int KG, int NT>
+template <int RT, int NCT, int KG, int NT, int SUB>
 class MrFused8;
 template <int RT, int NCT, int KG, int NT, int SUB>
 sycl::event fused8(sycl::queue &q, const MoeShape &s, int max_tiles, const MoeWeights &w, const MoeRowsScratch &sc) {
@@ -246,7 +246,7 @@ sycl::event fused8(sycl::queue &q, const MoeShape &s, int max_tiles, const MoeWe
   const float *xs = sc.xs;
   bf16 *y = sc.y;
   return q.submit([&](sycl::handler &cgh) {
-    cgh.parallel_for<MrFused8<RT, NCT, KG, NT>>(sycl::nd_range<1>(static_cast<size_t>(max_tiles) * kTI, kTI), [=](sycl::nd_item<1> it) SYCL_ESIMD_KERNEL {
+    cgh.parallel_for<MrFused8<RT, NCT, KG, NT, SUB>>(sycl::nd_range<1>(static_cast<size_t>(max_tiles) * kTI, kTI), [=](sycl::nd_item<1> it) SYCL_ESIMD_KERNEL {
       esimd::slm_init<kSlm<RT, KG, NT>>();
       const int b = static_cast<int>(it.get_group(0)), j = static_cast<int>(it.get_local_id(0));
       if (b >= blk_n[0]) return;  // the whole work-group
@@ -293,9 +293,13 @@ bool moe_rows_fused_lpt() {
   return v && *v && std::strcmp(v, "0");
 }
 bool moe_rows_fused8_shape(const MoeShape &s) {
-  // 256 columns per card in 64-k blob pieces whose first 128-k segment is whole (TP2 of 512), hidden in pairs of groups
-  return s.tp && moe_rows_blk8_shape(s) && s.inter_local() == kTI * kW && moe_tp_piece(s.inter_local()) == 2 * kK8 && (s.card * s.inter_local()) % kGroup == 0 &&
-         s.hidden % (2 * kGroup) == 0;
+  // 256 columns per card in 64-k blob pieces whose first 128-k segment is whole (TP2 of 512), hidden in pairs of groups;
+  // or TP1: the whole 512 columns on one card in the same 64-k pieces (32 tiles, four 128-k h segments)
+  // (TP1 has no blk8 kernels at 32 tiles, only the block list, which is all the fused launch reads besides the blobs)
+  if (s.tp && s.cards == 1 && s.inter_local() == 2 * kTI * kW)
+    return !s.rot && !s.fp8 && moe_tp_piece(s.inter_local()) == 2 * kK8 && s.hidden % (2 * kGroup) == 0 && s.hidden / kW >= 2 * kTI;
+  return s.tp && moe_rows_blk8_shape(s) && s.inter_local() == kTI * kW && moe_tp_piece(s.inter_local()) == 2 * kK8 &&
+         (s.card * s.inter_local()) % kGroup == 0 && s.hidden % (2 * kGroup) == 0;
 }
 bool moe_rows_fused8_ep_shape(const MoeShape &s) {
   // EP2: whole 512-column experts in the full layout (32 tiles, four 128-k h segments), hidden in pairs of groups
@@ -307,7 +311,9 @@ sycl::event moe_rows_fused8(sycl::queue &q, const MoeShape &s, int max_tiles, co
     if (!moe_rows_fused8_ep_shape(s)) throw std::invalid_argument("moe_rows_fused8: EP2 runs whole 512-column experts (the full layout)");
     return fused8<32, 2, 2, 2 * kTI, 4>(q, s, max_tiles, w, sc);
   }
-  if (!moe_rows_fused8_shape(s)) throw std::invalid_argument("moe_rows_fused8: 256 columns per card (TP2 of 512)");
+  if (!moe_rows_fused8_shape(s)) throw std::invalid_argument("moe_rows_fused8: 256 columns per card (TP2 of 512) or 512 on one card");
+  // TP1: 32 tiles a work-group; only the 32-row tiles fit the registers (gate and up accumulators of 32 rows x 512 columns)
+  if (s.inter_local() == 2 * kTI * kW) return fused8<32, 2, 2, 2 * kTI, 2>(q, s, max_tiles, w, sc);
   switch (form) {
     case 1: return fused8<32, 2, 2, kTI, 2>(q, s, max_tiles, w, sc);
     case 2: return fused8<64, 1, 1, kTI, 2>(q, s, max_tiles, w, sc);
