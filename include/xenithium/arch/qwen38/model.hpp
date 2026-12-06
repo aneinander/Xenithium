@@ -166,6 +166,9 @@ struct ModelOptions {
   // starts and the engine's hint queues the next call's (StepModel::prefill_ahead), read on a second reader while the
   // cards compute. The table's bytes either way.
   bool ple_read_ahead = true;
+  // head_rescore T > 0: the two-stage lm_head on decode steps (Head: an int4 RTN copy at load, ~0.27 GB per card for
+  // Qwen4-35B-A3B's vocab, scores; each row's top T 16-column tiles rescored by the int8 rows). --lm-head int4-rescore.
+  int head_rescore = 0;
   bool verify_experts = false;        // hash every expert blob at load and verify after
   std::vector<double> hot_rank;       // routing counts [layer][expert] for the hot placement; empty = even split
   // The hot-expert ranking recorded while serving (model/route_record.hpp). Read at load when it exists (the placement,

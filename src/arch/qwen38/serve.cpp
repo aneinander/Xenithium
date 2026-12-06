@@ -127,6 +127,8 @@ ModelOptions model_options(const serve::Options &o, const model::ModelConfig &cf
   mo.decode_moe_a8 = o.decode_moe == "auto" ? -1 : o.decode_moe == "w4a8" ? 1 : 0;
   mo.prefill_cold_stage = o.prefill_cold_stage;
   mo.prefill_fetch = o.prefill_fetch;
+  if (o.lm_head == "int4") throw std::invalid_argument("qwen38: --lm-head int4 alone is not served (use int4-rescore)");
+  mo.head_rescore = o.lm_head == "int4-rescore" ? Head::kRescoreTiles : 0;  // auto / int8 = the int8 head
   // XEN_MOE_DEC_KS="gate_up,down": the decode MoE k splits (tuning; 0 = the kernel defaults 8 and 2)
   if (const char *e = util::env_value("XEN_MOE_DEC_KS")) std::sscanf(e, "%d,%d", &mo.moe_gu_ksplit, &mo.moe_dn_ksplit);
   mo.kv_lend = o.kv_lend == "on", mo.kv_lend_keep = o.kv_lend_keep;

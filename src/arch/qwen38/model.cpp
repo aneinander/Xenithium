@@ -205,6 +205,19 @@ DensePlan dense_plan_of(const model::Checkpoint &ck, const model::Arch &arch, co
       sp.w4_mse = opt.w4_mse;
       ++out.w4_overrides;
     }
+  if (opt.head_rescore > 0) {  // the int4 RTN copy of the lm_head beside the int8 rows (Head::kHeadW4Key)
+    std::vector<model::DenseSpec> extra;
+    for (const auto &sp : plan)
+      if (sp.name == "lm_head.weight" && sp.key.empty()) {
+        model::DenseSpec w = sp;
+        w.key = Head::kHeadW4Key;
+        w.store = model::DenseSpec::Store::w4r;
+        w.w4_mse = true;  // the MSE-clipped scales: a closer int4 ranking
+        extra.push_back(w);
+      }
+    if (extra.size() != 1) throw std::runtime_error("qwen38 model: head_rescore: no plain lm_head.weight in the plan");
+    plan.insert(plan.end(), extra.begin(), extra.end());
+  }
   return out;
 }
 
@@ -283,7 +296,7 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
   }
   dense_->load(ck_, plan, opt.threads);
   ls_.dense_s = dense_->stats().total_s;
-  head_ = std::make_unique<Head>(fab, *dense_, cfg_, buf_rows());
+  head_ = std::make_unique<Head>(fab, *dense_, cfg_, buf_rows(), opt.head_rescore);
   cands_ = std::make_unique<HeadCands>(fab, head_->vocab_per_card(), buf_rows());  // before any VRAM fit
   hs_ = HcSet::from(*dense_, cfg_, nc_);
   ms_ = MoeSet::from(*dense_, cfg_, nc_, opt.moe_tp);
