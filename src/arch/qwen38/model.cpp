@@ -1877,7 +1877,14 @@ void Model::dec_owner_init() {
 
 k::HcEvents Model::dec_mixer(int c, int rows, const DecMixer &m) {
   auto &q = fab_.compute(c);
-  if (!dec_by_owner(rows)) return k::hc_mixer(q, hs_.shape, rows, head_->state(c), m.block, *m.weights, head_->scratch(c), m.out);
+  // XEN_HC_DEC_KS="down,up": the decode mixers' k splits (0 = the kernels' defaults; a tuning switch, the same bits per split)
+  static const std::pair<int, int> hc_ks = [] {
+    std::pair<int, int> v{0, 0};
+    if (const char *e = std::getenv("XEN_HC_DEC_KS"); e && *e) std::sscanf(e, "%d,%d", &v.first, &v.second);
+    return v;
+  }();
+  if (!dec_by_owner(rows))
+    return k::hc_mixer(q, hs_.shape, rows, head_->state(c), m.block, *m.weights, head_->scratch(c), m.out, k::HcPath::three, hc_ks.first, hc_ks.second);
   k::HcEvents e = k::hc_mixer_at(q, hs_.shape, k::owner_rows(c, rows), head_->state(c), m.block, *m.weights, head_->scratch(c), m.out);
   // the copy path's buffers: every card's xa, or every card's xm
   const bool xa = m.out == cards_[static_cast<size_t>(c)]->xa;

@@ -103,6 +103,8 @@ ModelOptions model_options(const serve::Options &o, const model::ModelConfig &cf
   mo.prefill_fetch = o.prefill_fetch;
   mo.ple_dir = o.ple_dir;  // --ple-dir: the n-gram table from another folder (empty: the model's)
   mo.ple_ram = o.ple_ram != 0;  // --ple-ram 1: the n-gram table in host RAM
+  // XEN_MOE_DEC_KS="gate_up,down": the decode MoE k splits (tuning; 0 = the kernel defaults 8 and 2)
+  if (const char *e = std::getenv("XEN_MOE_DEC_KS"); e && *e) std::sscanf(e, "%d,%d", &mo.moe_gu_ksplit, &mo.moe_dn_ksplit);
   mo.kv_lend = o.kv_lend == "on", mo.kv_lend_keep = o.kv_lend_keep;
   mo.exchange = o.expert_exchange == "on";
   mo.gdn_w4 = o.gdn_w4 == "int4" ? 3 : o.gdn_w4 == "int4-qkvz" ? 1 : 0;
