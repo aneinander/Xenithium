@@ -2,6 +2,7 @@
 #include "xenithium/kernels/moe/moe_rows.hpp"
 #include "xenithium/kernels/moe/moe_fp8.hpp"
 
+#include <cstring>
 #include <algorithm>
 #include <stdexcept>
 
@@ -780,7 +781,10 @@ MoeEvents moe_rows(sycl::queue &q, const MoeShape &s, int m, const bf16 *x, cons
   // TP1 (512 columns, no blk8 kernels): the fused launch needs only a8 and the block list
   const bool tp1_fused = !ep && a8 && s.cards == 1 && sc.blk && sc.blk_n && moe_rows_fused8_shape(s);
   int fform = ep ? kMoeFusedEp : (blocks8 || tp1_fused) && moe_rows_fused8_shape(s) ? moe_rows_fused_form() : 0;
-  if (fform && tp1_fused) fform = 1;  // TP1's 512 columns: only the 32-row tiles (moe_rows_t8.cpp)
+  if (fform && tp1_fused) {  // TP1's 512 columns: the 32-row tiles (moe_rows_t8.cpp), or 64 with XEN_MOE_PF_TI=64r
+    const char *ti = std::getenv("XEN_MOE_PF_TI");
+    fform = ti && !std::strcmp(ti, "64r") ? 2 : 1;
+  }
   ev.route = fform ? group(q, s, m, sc, moe_rows_fused_rows(fform), moe_rows_fused_lpt()) : group(q, s, m, sc);
   // The multi-segment cold experts read from a VRAM copy (the same bytes)
   MoeWeights ws = w;

@@ -60,11 +60,11 @@ struct BlobOff {
   size_t guc, gus, dnc, dns;
 };
 
-template <int RT, int NCT, int KG, int NRB, int NT, int SUB>
+template <int RT, int NCT, int KG, int NRB, int NT, int SUB, int TI = kTI>
 inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob, BlobOff bo, const int32_t *row, const int8_t *xq, const float *xs,
                         bf16 *y) SYCL_ESIMD_FUNCTION {
-  constexpr int R = NRB * 8, kMine = (R + kTI - 1) / kTI, ST = kSlotT<RT, KG, NT>;
-  constexpr int NC = NT / kTI, NP = NT / 2, NS = NT / 8;  // tiles per thread, 32-k h pieces, 128-k h segments
+  constexpr int R = NRB * 8, kMine = (R + TI - 1) / TI, ST = kSlotT<RT, KG, NT>;
+  constexpr int NC = NT / TI, NP = NT / 2, NS = NT / 8;  // tiles per thread, 32-k h pieces, 128-k h segments
   constexpr uint32_t HO = kHOff<RT, KG, NT>, SO = kSOff<RT, KG, NT>;
   constexpr int I = NT * kW;
   const int G = H / kGroup, tiles = H / kW;
@@ -74,13 +74,13 @@ inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob
   int rr[kMine];
 #pragma unroll
   for (int i = 0; i < kMine; ++i) {
-    const int r = j + i * kTI;
+    const int r = j + i * TI;
     rr[i] = r < R ? row[p0 + (r < n ? r : n - 1)] : -1;
   }
   auto stage = [&](int g, int slot) SYCL_ESIMD_FUNCTION {
 #pragma unroll
     for (int i = 0; i < kMine; ++i) {
-      const int r = j + i * kTI;
+      const int r = j + i * TI;
       if (rr[i] < 0) break;
       esimd::simd<int8_t, kGroup> a = esimd::block_load<int8_t, kGroup>(xq + static_cast<size_t>(rr[i]) * H + g * kGroup);
       const int rb = r / 8, rl = r % 8;
@@ -102,7 +102,7 @@ inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob
     const esimd::simd<float, R> sa = esimd::slm_block_load<float, R>(base + RT * kGroup);
 #pragma unroll
     for (int c = 0; c < NC; ++c) {
-      const int t = j + c * kTI;  // the thread's c-th gate (and up) tile
+      const int t = j + c * TI;  // the thread's c-th gate (and up) tile
       esimd::simd<uint8_t, kW4BlockBytes> bg = w4::load_block(codes + (static_cast<size_t>(g) * 2 * NT + t) * kW4BlockBytes);
       esimd::simd<uint8_t, kW4BlockBytes> bu = w4::load_block(codes + (static_cast<size_t>(g) * 2 * NT + NT + t) * kW4BlockBytes);
       const esimd::simd<float, kW> sg = esimd::block_load<sycl::half, kW>(scales + static_cast<size_t>(g) * 2 * I + t * kW);
@@ -144,11 +144,11 @@ inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob
       for (int r = 0; r < 8; ++r) am[c * R + rb * 8 + r] = esimd::hmax<float>(esimd::abs(ag.template select<kW, 1>(at0 + r * kW).read()));
     }
 #pragma unroll
-  for (int c = 0; c < NC; ++c) esimd::slm_block_store<float, R>(static_cast<uint32_t>((c * kTI + j) * R * 4), am.template select<R, 1>(c * R).read());
+  for (int c = 0; c < NC; ++c) esimd::slm_block_store<float, R>(static_cast<uint32_t>((c * TI + j) * R * 4), am.template select<R, 1>(c * R).read());
   esimd::barrier();
 #pragma unroll
   for (int c = 0; c < NC; ++c) {
-    const int T = j + c * kTI;  // the tile's columns T x 16 ..
+    const int T = j + c * TI;  // the tile's columns T x 16 ..
     const int seg = (k0 + T * kW) / kGroup - k0 / kGroup;
     esimd::simd<float, R> sm(0.f);
 #pragma unroll
@@ -180,7 +180,7 @@ inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob
 #pragma unroll
   for (int sg = 0; sg < NS; ++sg) sa2.template select<R, 1>(sg * R) = esimd::slm_block_load<float, R>(SO + static_cast<uint32_t>(sg * RT * 4));
   constexpr auto hint = esimd::properties{esimd::cache_hint_L1<esimd::cache_hint::streaming>, esimd::cache_hint_L2<esimd::cache_hint::write_back>, esimd::alignment<32>};
-  for (int pt = j; pt < tiles / NCT; pt += kTI) {
+  for (int pt = j; pt < tiles / NCT; pt += TI) {
     const int t0 = pt * NCT;
     esimd::simd<float, NCT * R * kW> acc;
 #pragma unroll
@@ -232,9 +232,9 @@ inline void fused8_body(int j, int n, int p0, int H, int k0, const uint8_t *blob
   }
 }
 
-template <int RT, int NCT, int KG, int NT, int SUB>
+template <int RT, int NCT, int KG, int NT, int SUB, int TI>
 class MrFused8;
-template <int RT, int NCT, int KG, int NT, int SUB>
+template <int RT, int NCT, int KG, int NT, int SUB, int TI = kTI>
 sycl::event fused8(sycl::queue &q, const MoeShape &s, int max_tiles, const MoeWeights &w, const MoeRowsScratch &sc) {
   static_assert(kSlm<RT, KG, NT> <= 65536, "fused8: SLM");
   static_assert(NT * RT * 4 <= kHOff<RT, KG, NT>, "fused8: the amaxes must fit the staging region");
@@ -246,7 +246,7 @@ sycl::event fused8(sycl::queue &q, const MoeShape &s, int max_tiles, const MoeWe
   const float *xs = sc.xs;
   bf16 *y = sc.y;
   return q.submit([&](sycl::handler &cgh) {
-    cgh.parallel_for<MrFused8<RT, NCT, KG, NT, SUB>>(sycl::nd_range<1>(static_cast<size_t>(max_tiles) * kTI, kTI), [=](sycl::nd_item<1> it) SYCL_ESIMD_KERNEL {
+    cgh.parallel_for<MrFused8<RT, NCT, KG, NT, SUB, TI>>(sycl::nd_range<1>(static_cast<size_t>(max_tiles) * TI, TI), [=](sycl::nd_item<1> it) SYCL_ESIMD_KERNEL {
       esimd::slm_init<kSlm<RT, KG, NT>>();
       const int b = static_cast<int>(it.get_group(0)), j = static_cast<int>(it.get_local_id(0));
       if (b >= blk_n[0]) return;  // the whole work-group
@@ -254,17 +254,17 @@ sycl::event fused8(sycl::queue &q, const MoeShape &s, int max_tiles, const MoeWe
       const int e = bp[0], p0 = bp[1], n = bp[2];
       const uint8_t *blob = blobs[e];
       switch ((n + 7) / 8) {  // uniform over the work-group
-        case 1: fused8_body<RT, NCT, KG, 1, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
-        case 2: fused8_body<RT, NCT, KG, 2, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
-        case 3: fused8_body<RT, NCT, KG, 3, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
-        case 4: fused8_body<RT, NCT, KG, 4, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+        case 1: fused8_body<RT, NCT, KG, 1, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+        case 2: fused8_body<RT, NCT, KG, 2, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+        case 3: fused8_body<RT, NCT, KG, 3, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+        case 4: fused8_body<RT, NCT, KG, 4, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
         default:
           if constexpr (RT == 64) {
             switch ((n + 7) / 8) {
-              case 5: fused8_body<RT, NCT, KG, 5, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
-              case 6: fused8_body<RT, NCT, KG, 6, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
-              case 7: fused8_body<RT, NCT, KG, 7, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
-              default: fused8_body<RT, NCT, KG, 8, NT, SUB>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+              case 5: fused8_body<RT, NCT, KG, 5, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+              case 6: fused8_body<RT, NCT, KG, 6, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+              case 7: fused8_body<RT, NCT, KG, 7, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
+              default: fused8_body<RT, NCT, KG, 8, NT, SUB, TI>(j, n, p0, H, k0, blob, bo, row, xq, xs, y); break;
             }
           }
           break;
@@ -313,7 +313,15 @@ sycl::event moe_rows_fused8(sycl::queue &q, const MoeShape &s, int max_tiles, co
   }
   if (!moe_rows_fused8_shape(s)) throw std::invalid_argument("moe_rows_fused8: 256 columns per card (TP2 of 512) or 512 on one card");
   // TP1: 32 tiles a work-group; only the 32-row tiles fit the registers (gate and up accumulators of 32 rows x 512 columns)
-  if (s.inter_local() == 2 * kTI * kW) return fused8<32, 2, 2, 2 * kTI, 2>(q, s, max_tiles, w, sc);
+  if (s.inter_local() == 2 * kTI * kW) {
+    // XEN_MOE_PF_TI: 32 (default) = 32 threads a work-group, one gate and up tile each (half the accumulators a thread:
+    // the B65's 64K replay 214 -> 188 ms a chunk, the same bits); 16 = two tiles each (the earlier form); 64r = 32 threads
+    // over 64-row tiles (the 64-row block list; 198 ms)
+    const char *ti = std::getenv("XEN_MOE_PF_TI");
+    if (ti && !std::strcmp(ti, "16")) return fused8<32, 2, 2, 2 * kTI, 2>(q, s, max_tiles, w, sc);
+    if (ti && !std::strcmp(ti, "64r")) return fused8<64, 2, 1, 2 * kTI, 2, 2 * kTI>(q, s, max_tiles, w, sc);
+    return fused8<32, 2, 2, 2 * kTI, 2, 2 * kTI>(q, s, max_tiles, w, sc);
+  }
   switch (form) {
     case 1: return fused8<32, 2, 2, kTI, 2>(q, s, max_tiles, w, sc);
     case 2: return fused8<64, 1, 1, kTI, 2>(q, s, max_tiles, w, sc);
