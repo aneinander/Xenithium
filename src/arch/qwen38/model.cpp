@@ -1888,7 +1888,7 @@ k::HcEvents Model::dec_mixer(int c, int rows, const DecMixer &m) {
   // XEN_HC_DEC_KS="down,up": the decode mixers' k splits (0 = the kernels' defaults; a tuning switch, the same bits per split)
   static const std::pair<int, int> hc_ks = [] {
     std::pair<int, int> v{0, 0};
-    if (const char *e = util::env_value("XEN_HC_DEC_KS")) std::sscanf(e, "%d,%d", &v.first, &v.second);
+    if (const auto e = util::env_text("XEN_HC_DEC_KS"); e && !e->empty()) std::sscanf(std::string(*e).c_str(), "%d,%d", &v.first, &v.second);
     return v;
   }();
   if (!dec_by_owner(rows))
@@ -2024,7 +2024,13 @@ void Model::submit_step(int rows, int seg_key, int bound) {
         g.accept_max = accept_max;
         g.commit = gdn_commit;
         g.tree = gdn_tree, g.tree_S = K.tree_S;
-        const auto e = k::gdn_decode(q, gs_.shape_of(c), rows, K.xa, gs_.w[c][l], g, step_parity_, K.gsc, pair_wire, pair_parity_, K.ya);
+        // XEN_GDN_DEC_KS="qkvz,out": the decode projections' k splits (0 = the kernels' auto; a tuning switch)
+        static const std::pair<int, int> gks = [] {
+          std::pair<int, int> v{0, 0};
+          if (const auto e = util::env_text("XEN_GDN_DEC_KS"); e && !e->empty()) std::sscanf(std::string(*e).c_str(), "%d,%d", &v.first, &v.second);
+          return v;
+        }();
+        const auto e = k::gdn_decode(q, gs_.shape_of(c), rows, K.xa, gs_.w[c][l], g, step_parity_, K.gsc, pair_wire, pair_parity_, K.ya, gks.first, gks.second);
         mark(c, StepProfile::gdn, e.qkvz, e.reduce);
         dec_stamp(c, StepProfile::gdn);
       }
