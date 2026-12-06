@@ -595,6 +595,7 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
         r.sel = static_cast<int32_t *>(dev(pz.qsa_sel));
         r.sel_n = static_cast<int32_t *>(dev(pz.qsa_sel_n));
         r.score = static_cast<uint32_t *>(dev(pz.qsa_score));
+        r.score_words = pz.qsa_score / 4;
         // the prefill attention's batch (ModelOptions::qsa_prefill_rows, at most the chunk's rows): its partials at the
         // 8-tile tiling and 64 rows' at the decode's tiling; xmx: q's codes for the batch
         constexpr int B = k::kQsaRowsBatch;

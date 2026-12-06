@@ -334,6 +334,9 @@ struct QsaRowsScratch {
   int32_t *sel_n = nullptr;  // [rows_max + 4]
   // per batch (reused):
   uint32_t *score = nullptr;     // [kQsaRowsBatch][qsa_score_words(cap) / 4]
+  // the words score holds (0 = unknown: 64-row batches). The prefill scores and selects as many 64-row batches at once
+  // as fit at the call's stride (score rows are spaced by the call's blocks); XEN_QSA_SEL_BATCH=0 keeps 64. Same bits.
+  size_t score_words = 0;
   float *part = nullptr;         // >= qsa_part_floats_tiles(s, part_rows, kQsaPfTiles) and qsa_part_floats(s, kQsaRowsBatch)
   // The rows `part` holds (a multiple of kQsaRowsBatch; server --qsa-prefill-rows): the prefill attention's batch at the
   // 8-tile tiling without the split (score / select stay per kQsaRowsBatch rows). A launch of 64 rows fills about one
