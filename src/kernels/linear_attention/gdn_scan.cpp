@@ -3,6 +3,7 @@
 
 #include <sycl/ext/intel/esimd.hpp>
 
+#include <cstdlib>
 #include <functional>
 #include <stdexcept>
 
@@ -374,6 +375,10 @@ sycl::event gdn_scan(sycl::queue &q, const GdnShape &sh, int m, int pos, const i
   const bf16 *nw = nm.w;
   const bool nswish = nm.swish;
   bf16 *ny = nm.y;
+  // XEN_GDN_SCAN_PF (on by default; =0 off): prefetch into L1 each chunk's z rows of the fused norm (read after a barrier) and the next chunk's
+  // staged blocks and U rows during this chunk. Prefetches only: the same bits.
+  static const bool spf_env = [] { const char *e = std::getenv("XEN_GDN_SCAN_PF"); return !e || e[0] != '0'; }();
+  const bool spf = spf_env;
   return q.parallel_for<GsScan>(sycl::nd_range<1>(static_cast<size_t>(vh) * kItems, kItems), [=](sycl::nd_item<1> it) SYCL_ESIMD_KERNEL {
     constexpr uint32_t kSW = 0, kSQ = 16384, kSK = 32768, kSM = 49152, kSKL = 57344;  // Wk^T, Qg^T, Kt hi, M^T, Kt lo
     constexpr int kBlk = 144;  // staged 512-byte blocks
@@ -421,6 +426,42 @@ sycl::event gdn_scan(sycl::queue &q, const GdnShape &sh, int m, int pos, const i
         }
 #pragma unroll
         for (int k = 0; k < kPer; ++k) sst<bf16, 256>(static_cast<uint32_t>((li * kPer + k) * 512), blk.select<256, 1>(k * 256));
+      }
+      if (spf) {
+        constexpr auto l1 = esimd::properties{esimd::cache_hint_L1<esimd::cache_hint::cached>, esimd::cache_hint_L2<esimd::cache_hint::cached>};
+        if (fold && !nz16 && nz) {  // the fp32 z rows this item's four tiles read
+#pragma unroll
+          for (int t = 0; t < kC / 16; ++t) {
+            const int row = s + t * 16 + li;
+            if (row >= A) {
+              const size_t zat = static_cast<size_t>(row - A) * ldz + hv * kD;
+              esimd::prefetch<uint32_t, 64>(reinterpret_cast<const uint32_t *>(nz + zat), l1);
+              esimd::prefetch<uint32_t, 64>(reinterpret_cast<const uint32_t *>(nz + zat) + 64, l1);
+            }
+          }
+        } else if (fold && nz16) {
+#pragma unroll
+          for (int t = 0; t < kC / 16; ++t) {
+            const int row = s + t * 16 + li;
+            if (row >= A) esimd::prefetch<uint32_t, 64>(reinterpret_cast<const uint32_t *>(nz16 + static_cast<size_t>(row - A) * ldz + hv * kD), l1);
+          }
+        }
+        if (ch + 1 < ch1) {  // the next chunk's staged blocks and U rows
+          const size_t un = static_cast<size_t>(ch + 1) * vh + hv;
+#pragma unroll
+          for (int k = 0; k < kPer; ++k) {
+            const int b = li * kPer + k;
+            const bf16 *src = b < 32 ? wk + un * kWkE + b * 256
+                              : b < 64 ? qg + un * kWkE + (b - 32) * 256
+                              : b < 96 ? kt + un * kKtE + (b - 64) * 256
+                              : b < 112 ? mt + un * kMtE + (b - 96) * 256
+                                        : ktl + un * kKtE + (b - 112) * 256;
+            esimd::prefetch<uint32_t, 64>(reinterpret_cast<const uint32_t *>(src), l1);
+            esimd::prefetch<uint32_t, 64>(reinterpret_cast<const uint32_t *>(src) + 64, l1);
+          }
+#pragma unroll
+          for (int rr = 0; rr < kRows; ++rr) esimd::prefetch<uint32_t, 64>(reinterpret_cast<const uint32_t *>(uv + un * kUvE + (r0 + rr) * kC), l1);
+        }
       }
       esimd::simd<float, kRows * kC> uvt;  // [rr][i]
 #pragma unroll
