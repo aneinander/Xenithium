@@ -586,6 +586,7 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
         r.sel = static_cast<int32_t *>(dev(rr * k::kQsaTopBlocks * 4));
         r.sel_n = static_cast<int32_t *>(dev(rr * 4));
         r.score = static_cast<uint32_t *>(dev(k::qsa_score_words(static_cast<int>(cap_)) / k::kQsaRows * B * 4));
+        r.score_words = k::qsa_score_words(static_cast<int>(cap_)) / k::kQsaRows * B;
         // XEN_QSA_PF_BATCH: rows per prefill attention launch (a multiple of 64; default 64): partials for that many rows at
         // the 8-tile tiling (5 slots a row and kv head: ~43.5 KB a row per kv head), and for 64 rows at the decode's tiling
         // (XEN_QSA_PF_TILES=1, 33 slots)
