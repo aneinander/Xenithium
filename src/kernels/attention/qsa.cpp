@@ -1698,7 +1698,7 @@ QsaEvents qsa_rows(sycl::queue &q, const QsaShape &s, int m, const bf16 *x, cons
     const QsaScratch u = batch_of(b);
     const int blk_bound = static_cast<int>((bound ? *bound : pos0 + b + rows) / kQsaCompress);  // >= the batch's largest nblk
     if (blk_bound <= kQsaTopBlocks) return false;
-    static const bool score_q = util::env_int_or("XEN_QSA_SCORE_Q", 1) != 0;
+    static const bool score_q = util::env_unless_zero("XEN_QSA_SCORE_Q");
     e.score = traced(QsaStage::score, score_q ? score_quad(q, rows, c, pos, blk_bound, u, stride) : score<false>(q, rows, c, pos, blk_bound, u, stride));
     // one select launch at any depth, a work-group per row (an exact top-k: the same bits as qsa_select)
     e.select = traced(QsaStage::select, qsa_select_rows(q, rows, u.score, stride, u.nblk, blk_bound, u));
@@ -1725,7 +1725,7 @@ QsaEvents qsa_rows(sycl::queue &q, const QsaShape &s, int m, const bf16 *x, cons
   // (attention batch: rs.part_rows rows at the 8-tile tiling without the split, the selects of its 64-row batches first)
   const int ba = tpw != 1 && !split && rs.part_rows > kQsaRowsBatch ? rs.part_rows / kQsaRowsBatch * kQsaRowsBatch : kQsaRowsBatch;
   // score / select rows per launch: as many 64-row batches as the score buffer holds at this call's stride (words per row)
-  static const bool sel_big = util::env_int_or("XEN_QSA_SEL_BATCH", 1) != 0;
+  static const bool sel_big = util::env_unless_zero("XEN_QSA_SEL_BATCH");
   int sel_batch = kQsaRowsBatch;
   if (sel_big && rs.score_words > 0 && stride > 0) {
     const size_t rows_fit = std::min<size_t>(rs.score_words / static_cast<size_t>(stride), static_cast<size_t>(ba));

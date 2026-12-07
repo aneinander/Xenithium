@@ -380,9 +380,9 @@ sycl::event gdn_scan(sycl::queue &q, const GdnShape &sh, int m, int pos, const i
   bf16 *ny = nm.y;
   // XEN_GDN_SCAN_PF (on by default; =0 off): prefetch into L1 each chunk's z rows of the fused norm (read after a barrier) and the next chunk's
   // staged blocks and U rows during this chunk. Prefetches only: the same bits.
-  static const bool spf_env = util::env_int_or("XEN_GDN_SCAN_PF", 1) != 0;
+  static const bool spf_env = util::env_unless_zero("XEN_GDN_SCAN_PF");
   const bool spf = spf_env;
-  static const bool slm80 = util::env_int_or("XEN_GDN_SCAN_SLM80", 0) == 1;
+  static const bool slm80 = util::env_is_one("XEN_GDN_SCAN_SLM80");
   auto launch = [&](auto klo_t) {
   constexpr bool KLO = decltype(klo_t)::value;
   return q.parallel_for<GsScan<KLO>>(sycl::nd_range<1>(static_cast<size_t>(vh) * kItems, kItems), [=](sycl::nd_item<1> it) SYCL_ESIMD_KERNEL {

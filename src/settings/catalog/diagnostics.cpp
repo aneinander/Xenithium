@@ -179,6 +179,45 @@ constexpr Setting kEntries[] = {
      .bounds = {.lo = 0, .empty_ok = true}, .delivery = Delivery::environment, .needs = {Capability::moe_numerics}, .hidden = true,
      .brief = "Probe switch: the rows per call from which the int8 dense prefill GEMMs try oneDNN (0 = off). Servers set the route themselves; a value "
          "here is only its initial state."},
+    {.key = "XEN_GDN_SCAN_PF", .label = "GDN scan L1 prefetch", .group = Group::diagnostics, .kind = Kind::toggle, .bounds = {.empty_ok = true},
+     .delivery = Delivery::environment, .hidden = true,
+     .brief = "Prompt GDN scan: L1 prefetch of the fused norm's z rows and of the next chunk's staged blocks.\n"
+         "\n"
+         "`empty`  on (the default)\n"
+         "`0`  off\n"
+         "\n"
+         "Output: identical (prefetches only)."},
+    {.key = "XEN_GDN_SCAN_SLM80", .label = "GDN scan 80 KB staging", .group = Group::diagnostics, .kind = Kind::toggle, .bounds = {.empty_ok = true},
+     .delivery = Delivery::environment, .hidden = true,
+     .brief = "Prompt GDN scan state kernel: the old 80 KB SLM staging (one work-group an Xe-core) instead of 64 KB (two).\n"
+         "\n"
+         "`empty`  64 KB (the default)\n"
+         "`1`  80 KB\n"
+         "\n"
+         "Output: identical."},
+    {.key = "XEN_QSA_SCORE_Q", .label = "QSA prompt score in quads", .group = Group::diagnostics, .kind = Kind::toggle, .bounds = {.empty_ok = true},
+     .delivery = Delivery::environment, .needs = {Capability::qsa_prompt}, .hidden = true,
+     .brief = "qwen38 prompt QSA score: a work-group scores 4 consecutive 4-row groups from one K load.\n"
+         "\n"
+         "`empty`  on (the default)\n"
+         "`0`  one group a work-group\n"
+         "\n"
+         "Output: identical (the same DPAS sequence)."},
+    {.key = "XEN_QSA_SEL_BATCH", .label = "QSA prompt select batches", .group = Group::diagnostics, .kind = Kind::toggle, .bounds = {.empty_ok = true},
+     .delivery = Delivery::environment, .needs = {Capability::qsa_prompt}, .hidden = true,
+     .brief = "qwen38 prompt QSA score + select: as many 64-row batches a launch as the score buffer holds at the call's stride.\n"
+         "\n"
+         "`empty`  on (the default)\n"
+         "`0`  64 rows a launch\n"
+         "\n"
+         "Output: identical."},
+    {.key = "XEN_MOE_COMBINE_CI", .label = "MoE prompt combine chunks", .group = Group::diagnostics, .kind = Kind::integer,
+     .bounds = {.lo = 1, .hi = 8, .empty_ok = true}, .delivery = Delivery::environment, .needs = {Capability::moe_numerics}, .hidden = true,
+     .brief = "The one-card MoE prompt combine: 64-column chunks per work item (1, 2, 4 or 8).\n"
+         "\n"
+         "`empty`  4 (the default)\n"
+         "\n"
+         "Output: identical."},
 };
 
 }  // namespace
