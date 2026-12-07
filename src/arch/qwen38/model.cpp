@@ -309,7 +309,7 @@ Model::Model(const l0::Loader &loader, Fabric &fab, const std::string &dir, cons
   for (size_t i = 0; i < qs_.layers.size(); ++i) qsa_ord_[static_cast<size_t>(qs_.layers[i])] = static_cast<int>(i);
   ps_ = PleSet::from(*dense_, cfg_, nc_);
   if (head_->lora_ld() < hs_.down_ld) throw std::runtime_error("qwen38 model: head lora buffer narrower than a layer mixer's down output");
-  const PleTableOptions ple_opt{.threads = opt.ple_threads, .read_ahead = opt.ple_read_ahead};
+  const PleTableOptions ple_opt{.threads = opt.ple_threads, .read_ahead = opt.ple_read_ahead && !opt.ple_ram, .ram = opt.ple_ram};
   if (opt.ple_dir.empty()) ple_tab_ = std::make_unique<PleTable>(ck_, cfg_, ple_opt);
   else ple_tab_ = std::make_unique<PleTable>(model::Checkpoint::open(opt.ple_dir, false), cfg_, ple_opt);
   ple_pinned_ = static_cast<uint16_t *>(fab.alloc_host(static_cast<size_t>(Head::kRows) * ps_.shape.emb * 2));

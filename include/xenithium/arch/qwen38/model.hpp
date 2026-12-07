@@ -162,6 +162,7 @@ struct ModelOptions {
   double reserve_gib = 0.25;  // VRAM left free per card after the experts (every allocation precedes them)
   int threads = 16;                   // load threads (dense + expert packing)
   int ple_threads = 64;               // PLE table row readers (and as many again for the read-ahead)
+  bool ple_ram = false;  // the PLE table read into host RAM at load (server --ple-ram; the read-ahead is then off)
   // The PLE read-ahead (PleReadAhead; server --ple-read-ahead): a prompt call queues its own n-gram table rows when it
   // starts and the engine's hint queues the next call's (StepModel::prefill_ahead), read on a second reader while the
   // cards compute. The table's bytes either way.

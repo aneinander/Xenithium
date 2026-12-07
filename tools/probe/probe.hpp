@@ -85,6 +85,7 @@ extern bool g_q38_pf_wire_bf16;
 extern std::string g_q38_qsa_prefill;  // --qsa-prefill simd|xmx (q38_flags.hpp)
 extern int g_q38_qsa_prefill_rows;     // --qsa-prefill-rows N
 extern bool g_q38_prefill_owner_rows;  // --prefill-owner-rows 0|1 (two cards)
+extern bool g_q38_ple_ram;           // --ple-ram 0|1
 extern bool g_q38_ple_read_ahead;      // --ple-read-ahead 0|1
 extern int g_q38_moe_dn_ks;  // --moe-dn-ks N for every qwen38 model command
 // --dec-moe-a8 0|1: ModelOptions:decode_moe_a8 for every model command (default -1 = by the
