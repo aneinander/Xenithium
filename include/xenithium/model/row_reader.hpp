@@ -53,6 +53,9 @@ class RowReader {
   // copy on the caller. Throws on a short read (the table stays on the drive).
   void load_to_ram();
   bool in_ram() const { return !ram_.empty(); }
+  // Reads one byte of every page of the RAM copy (threads), so pages the kernel swapped out while the rest of the
+  // model loaded come back in one sequential pass instead of one random row at a time during prefill. Returns ms.
+  double touch_ram() const;
 
  private:
   void work();

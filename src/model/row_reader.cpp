@@ -215,6 +215,23 @@ RowReader::Stats RowReader::stats() const {
   return st;
 }
 
+double RowReader::touch_ram() const {
+  if (ram_.empty()) return 0;
+  const auto t0 = std::chrono::steady_clock::now();
+  const uint8_t *base = ram_.data();
+  const size_t n = ram_.size(), parts = 8, per = (n + parts - 1) / parts;
+  std::vector<std::thread> th;
+  std::atomic<uint64_t> sink{0};
+  for (size_t p = 0; p < parts; ++p)
+    th.emplace_back([&, p] {
+      uint64_t acc = 0;
+      for (size_t at = p * per; at < std::min(n, (p + 1) * per); at += 4096) acc += *(volatile const uint8_t *)(base + at);
+      sink += acc;
+    });
+  for (auto &t : th) t.join();
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
 void RowReader::load_to_ram() {
   if (!ram_.empty()) return;
   std::vector<uint8_t> ram(static_cast<size_t>(rows_) * row_bytes_);

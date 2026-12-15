@@ -872,6 +872,8 @@ class Model {
     double ghz = 0;                          // the GPU timestamp clock (card 0, mean over the steps)
   };
   bool dec_profiling() const { return dsprof_; }
+  // --ple-ram: fault the host copy of the n-gram table back in (pages swapped out during the load); ms, 0 without one
+  double ple_touch_ram() { return ple_tab_ && ple_tab_->reader().in_ram() ? ple_tab_->reader().touch_ram() : 0; }
   DecProfile dec_profile() const {
     DecProfile d = dp_;
     d.ghz = d.steps ? dp_.ghz / d.steps : 0;
